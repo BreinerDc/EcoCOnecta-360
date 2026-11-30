@@ -5,13 +5,14 @@ from backend.db import database_url
 from backend.models import Base
 
 target_metadata = Base.metadata
+url = database_url(direct=True)
 
 if context.is_offline_mode():
-    context.configure(url=database_url(), target_metadata=target_metadata, literal_binds=True)
+    context.configure(url=url, target_metadata=target_metadata, literal_binds=True)
     with context.begin_transaction():
         context.run_migrations()
 else:
-    engine = create_engine(database_url(), poolclass=pool.NullPool)
+    engine = create_engine(url, poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
         with context.begin_transaction():

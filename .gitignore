@@ -21,3 +21,8 @@ uploads/
 node_modules/
 dist/
 .env.local
+.neon
+.aws/
+.pgpass
+.netrc
+.npmrc

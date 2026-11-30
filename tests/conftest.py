@@ -11,14 +11,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from backend.auth import issue_token
-from backend.db import engine as app_engine
+from backend.db import engine as app_engine, env_file
 from backend.main import app
 from backend.models import Base, Usuario
 
 
 @pytest.fixture(scope="session")
 def database():
-    load_dotenv()
+    load_dotenv(env_file())
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
         pytest.fail("Configure TEST_DATABASE_URL: estas pruebas requieren PostgreSQL real")
@@ -45,6 +45,7 @@ def database():
 @pytest.fixture(autouse=True)
 def clean_database(database, monkeypatch):
     monkeypatch.setenv("WHATSAPP_PROVIDER", "meta")
+    monkeypatch.setenv("DB_APP_PASSWORD", "")
     monkeypatch.setenv("DB_PANEL_PASSWORD", "")
     tables = ", ".join('"' + table.name + '"' for table in Base.metadata.sorted_tables)
     with database.begin() as connection:

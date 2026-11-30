@@ -4,6 +4,7 @@ EcoConecta conecta el chatbot de WhatsApp, el panel operativo y PostgreSQL. Para
 
 ## Documentación
 
+- [Publicar la API y el frontend en Render Free con Neon](docs/despliegue-render.md).
 - [Estructura base del frontend](frontend/README.md).
 - [Modelo: 18 tablas, columnas, restricciones e índices](docs/modelo-datos.md).
 - [Diagrama ER Mermaid](docs/diagrama-er.md).
@@ -286,6 +287,21 @@ Para un servidor del piloto:
 Revisar [entrega](docs/entrega.md) y los archivos nuevos. `git check-ignore .env` debe confirmar exclusión. No añadir `.env`, dumps, datos de residentes ni tokens; no adjuntar logs que contengan parámetros SQL. Ejecutar tests y `alembic check`, revisar `git diff --check`, y abrir PR en el remoto del equipo. El checkout local inicialmente no tenía commits; el remoto configurado es `https://github.com/emmapadiila/ecoreciclar.git`. No se ha publicado un PR ni se ha inventado coordinación con Breiner.
 
 ---
+
+## PostgreSQL en Neon
+
+Desde la raíz, `neon deploy` aplica `neon.ts` y guarda las conexiones en `.env` si existe o en `.env.local`. En ese mismo archivo configura un `AUTH_SECRET` aleatorio de al menos 32 caracteres. FastAPI usa SQLAlchemy con psycopg 3 y la conexión agrupada `DATABASE_URL`. Alembic usa la conexión directa `DATABASE_URL_UNPOOLED` de la misma base.
+
+Con el entorno Python del proyecto activo, prepara el esquema, los permisos y la API:
+
+```bash
+alembic upgrade head
+python -m scripts.provision_runtime
+python -m scripts.provision_runtime --panel
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+En otra terminal ejecuta `npm --prefix frontend run dev -- --host 127.0.0.1` y abre `/resultados-diarios`. El panel consulta la API bajo `/api`. `/api/health` verifica la conexión a PostgreSQL. Los dos roles de ejecución usan permisos distintos a los del propietario del esquema.
 
 ## Instrucciones del frontend local
 

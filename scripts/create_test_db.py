@@ -9,7 +9,7 @@ from backend.db import database_url
 def main():
     load_dotenv()
     test = make_url(os.environ["TEST_DATABASE_URL"])
-    source = make_url(str(database_url())) if isinstance(database_url(), str) else database_url()
+    source = database_url()
     if not test.database or not test.database.endswith("_test") or test.database == source.database:
         raise SystemExit("TEST_DATABASE_URL debe apuntar a una base separada con sufijo _test")
     # Conectarse al mismo servidor que define TEST_DATABASE_URL.
