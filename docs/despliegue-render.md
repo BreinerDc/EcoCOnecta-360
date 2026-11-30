@@ -70,6 +70,34 @@ curl -si -X OPTIONS "$api/auth/token" -H "Origin: $web" \
 
 Se espera `{"status":"ok"}`, un reporte JSON y un preflight 200 con `access-control-allow-origin` igual al origen de tu sitio. Un 200 que devuelva HTML en la consulta de resultados indica que está llegando al sitio estático en lugar de FastAPI.
 
+### Reintentar el despliegue tras un fallo de conexión a Neon
+
+En la rama `main` del checkout que ya tiene el remoto privado configurado, sube la corrección:
+
+```sh
+cd /home/yuno/Hackaton
+git remote get-url render-private
+git add -- backend/db.py backend/main.py tests/test_render_connectivity.py docs/despliegue-render.md
+git diff --cached --check
+git commit -m "Conecta a Neon por IPv4 en Render y limita la espera de salud"
+git push render-private main
+```
+
+Comprueba en **ecoconecta-api → Events** que el deploy automático utiliza ese commit. Si necesitas iniciarlo manualmente, selecciona **Manual Deploy → Deploy latest commit**. Con la CLI de Render autenticada puedes iniciar y esperar el mismo despliegue desde la terminal:
+
+```sh
+render services
+printf 'ID srv- de ecoconecta-api: '
+read -r api_id
+render deploys create "$api_id" --wait --confirm
+```
+
+Cuando la API esté **Live**, usa **Manual sync** en el Blueprint para completar la creación de `ecoconecta-web` si quedó cancelada. Si la primera aplicación del Blueprint falló antes de crear la API, reintenta primero esa sincronización. Verifica las URLs y CORS con los pasos anteriores. [CLI de Render](https://render.com/docs/cli-reference) · [Sincronización del Blueprint](https://render.com/docs/infrastructure-as-code)
+
+Para el endpoint pooled de Neon, FastAPI usa la marca de plataforma `RENDER=true`. En cada conexión física nueva obtiene los registros A y pasa sus direcciones a psycopg junto al hostname original para TLS/SNI. El límite predeterminado de conexión es de 3 segundos **por dirección**. La sonda comparte una consulta en curso y espera hasta 4 segundos: devuelve 200 si obtiene `1` de PostgreSQL y 503 si falla o vence el plazo. Render exige una respuesta satisfactoria dentro de 5 segundos. [Psycopg](https://www.psycopg.org/psycopg3/docs/basic/usage.html) · [Parámetros de libpq](https://www.postgresql.org/docs/current/libpq-connect.html) · [SNI en Neon](https://neon.com/docs/connect/connection-errors) · [Health checks de Render](https://render.com/docs/health-checks)
+
+Si persiste un 503, revisa las líneas `Health PostgreSQL` en los logs del commit desplegado. Un error DNS indica que el proceso no pudo obtener una dirección A. Un timeout puede ocurrir en la conexión, al esperar una conexión libre o durante la consulta. Si hay restricciones IP en Neon, compara sus reglas con **ecoconecta-api → Connect → Outbound**. Un error de autenticación requiere comprobar la contraseña del rol que usa la sonda (`ecoconecta_panel` en este despliegue). Conserva el hostname pooled y los parámetros TLS en la URL. [Salida de red de Render](https://render.com/docs/outbound-ip-addresses)
+
 ## Migraciones, datos e integraciones
 
 La aplicación usa SQLAlchemy y psycopg 3 sobre la conexión pooled. La URL directa del propietario, `DATABASE_URL_UNPOOLED`, se conserva **solo en el entorno administrativo local** para Alembic, junto con la URL pooled del mismo propietario y base. Para comparar esquema y código, ejecuta `.venv/bin/alembic current` y `.venv/bin/alembic heads`. La revisión verificada es `0009`. Para una futura revisión, ensaya primero sobre una base aislada y ejecuta `.venv/bin/alembic upgrade head` desde el entorno administrativo solo cuando el cambio esté aprobado. [Disponibilidad de comandos previos al despliegue](https://render.com/docs/blueprint-spec)

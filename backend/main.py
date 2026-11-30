@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
 from backend import notificaciones_whatsapp as outbox, services
@@ -20,7 +20,7 @@ from backend.conversacion import procesar_evento
 from backend.ia_residuos import analizar_imagen
 from backend.whatsapp import router as whatsapp_router
 from backend.auth import auth_secret, current_user, hash_password, issue_token, verify_password
-from backend.db import database_url, engine, get_session
+from backend.db import database_url, engine, get_session, request_engine
 from backend.models import (
     Colectivo,
     Conversacion,
@@ -61,6 +61,7 @@ async def despachar_outbox(segundos: float):
 async def lifespan(app):
     database_url()  # Cargar configuración, fallar antes de servir con secreto débil.
     auth_secret()
+    app.state.health_probe = None
     intervalo = float(os.getenv("OUTBOX_INTERVALO", "0") or 0)
     tarea = asyncio.create_task(despachar_outbox(intervalo)) if intervalo > 0 else None
     yield
@@ -208,9 +209,33 @@ def request_output(item):
     return {"id": item.id, "codigo": item.codigo, "colectivo_id": item.colectivo_id, "estado": item.estado}
 
 
+def database_ready():
+    try:
+        with request_engine().connect() as conn:
+            return conn.scalar(text("SELECT 1")) == 1
+    except (DBAPIError, PoolTimeout) as exc:
+        cause = getattr(exc, "orig", exc)
+        # libpq puede incluir identificadores en el mensaje original.
+        message = str(cause).lower()
+        signals = [key for key in ("dns", "timeout", "network is unreachable", "connection refused",
+                                   "password authentication failed", "certificate verify failed")
+                   if key in message]
+        logger.warning("Health PostgreSQL: %s, SQLSTATE=%s, %s", type(cause).__name__,
+                       getattr(cause, "sqlstate", None), ", ".join(signals) or "fallo de base de datos")
+        return False
+
+
 @app.get("/health")
-def health(session: DB):
-    session.execute(text("SELECT 1"))
+async def health():
+    # Una sonda lenta conserva su propia conexión y las peticiones simultáneas comparten la consulta.
+    probe = app.state.health_probe
+    if probe is None or probe.done():
+        probe = app.state.health_probe = asyncio.create_task(asyncio.to_thread(database_ready))
+    done, _ = await asyncio.wait({probe}, timeout=4)
+    if not done:
+        logger.warning("Health PostgreSQL: consulta pendiente después de 4 s")
+    if not done or not probe.result():
+        raise HTTPException(503, "PostgreSQL no disponible")
     return {"status": "ok"}
 
 
